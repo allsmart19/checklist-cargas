@@ -29,6 +29,7 @@ import { ChecklistItem } from '@/components/checklist/ChecklistItem'
 import { ChecklistProgresso } from '@/components/checklist/ChecklistProgresso'
 import { FotoUploader } from '@/components/fotos/FotoUploader'
 import { GaleriaFotos } from '@/components/fotos/GaleriaFotos'
+import { AssinaturaDigital } from '@/components/assinatura/AssinaturaDigital'
 import { STATUS_CARGA_LABELS, STATUS_CARGA_CORES } from '@/constants/status'
 import { formatarDataHora } from '@/utils/formatters'
 import { supabase } from '@/lib/supabase'
@@ -36,7 +37,6 @@ import type { CargaResumo, StatusCarga, ChecklistResposta, RespostaChecklist, Ti
 
 type TipoOperacao = 'carregamento' | 'descarregamento'
 
-// ✅ Interface que guarda URL + caminhoStorage (necessário para o campo NOT NULL)
 interface FotoAvariaInfo {
   url: string
   caminhoStorage: string
@@ -135,7 +135,7 @@ export function OperacaoCargaPage() {
   const [carga, setCarga] = useState<CargaResumo | null>(null)
   const [checklist, setChecklist] = useState<ChecklistResposta[]>([])
   const [fotos, setFotos] = useState<Foto[]>([])
-  const [avarias, setAvarias] = useState<Avaria[]>([])
+  const [_avarias, setAvarias] = useState<Avaria[]>([])
   const [carregando, setCarregando] = useState(true)
   const [processando, setProcessando] = useState(false)
   const [salvandoItem, setSalvandoItem] = useState<string | null>(null)
@@ -143,13 +143,14 @@ export function OperacaoCargaPage() {
   const [fotoExpandida, setFotoExpandida] = useState<Foto | null>(null)
   const [isReloading, setIsReloading] = useState(false)
 
-  // ✅ Estados para o modal de registro de avaria
   const [modalAvariaAberto, setModalAvariaAberto] = useState(false)
-  // ✅ Estado agora guarda FotoAvariaInfo (url + caminhoStorage)
   const [fotosAvaria, setFotosAvaria] = useState<FotoAvariaInfo[]>([])
   const [descricaoAvaria, setDescricaoAvaria] = useState('')
   const [uploadingFotoAvaria, setUploadingFotoAvaria] = useState(false)
   const [salvandoAvaria, setSalvandoAvaria] = useState(false)
+
+  const [assinaturaData, setAssinaturaData] = useState<string | null>(null)
+  const [nomeOperador, setNomeOperador] = useState<string>('')
 
   useEffect(() => {
     async function load() {
@@ -171,6 +172,19 @@ export function OperacaoCargaPage() {
     }
     load()
   }, [id])
+
+  useEffect(() => {
+    if (usuario?.id) {
+      supabase
+        .from('usuarios')
+        .select('nome')
+        .eq('id', usuario.id)
+        .single()
+        .then(({ data }) => {
+          if (data) setNomeOperador(data.nome)
+        })
+    }
+  }, [usuario?.id])
 
   const tipoOperacao: TipoOperacao = (() => {
     if (!carga?.tipo_carga) return 'carregamento'
@@ -211,7 +225,6 @@ export function OperacaoCargaPage() {
     }, 500)
   }, [isReloading])
 
-  // ✅ Função para upload de foto da avaria - agora guarda url + caminhoStorage
   async function handleUploadFotoAvaria(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file || !carga || !usuario) return
@@ -237,7 +250,6 @@ export function OperacaoCargaPage() {
 
       const publicUrl = urlData.publicUrl
 
-      // ✅ Guarda url + caminhoStorage
       const fotoInfo: FotoAvariaInfo = {
         url: publicUrl,
         caminhoStorage: fileName,
@@ -254,12 +266,10 @@ export function OperacaoCargaPage() {
     }
   }
 
-  // ✅ Função para remover foto da avaria
   function handleRemoverFotoAvaria(index: number) {
     setFotosAvaria(prev => prev.filter((_, i) => i !== index))
   }
 
-  // ✅ Função para salvar avaria
   async function handleSalvarAvaria() {
     if (!carga || !usuario) return
 
@@ -276,7 +286,6 @@ export function OperacaoCargaPage() {
     setSalvandoAvaria(true)
 
     try {
-      // 1. Criar registro de avaria na tabela 'avarias'
       const { error: avariaError } = await supabase
         .from('avarias')
         .insert({
@@ -287,17 +296,13 @@ export function OperacaoCargaPage() {
           data_hora: new Date().toISOString(),
           usuario_id: usuario.id,
         })
-        .select()
-        .single()
 
       if (avariaError) throw avariaError
 
-      // 2. Salvar fotos na tabela 'fotos' com tipo 'avaria'
-      // ✅ CORREÇÃO: incluir campo caminho_storage (NOT NULL na tabela)
       const fotosParaSalvar = fotosAvaria.map(foto => ({
         carga_id: carga.id,
         url: foto.url,
-        caminho_storage: foto.caminhoStorage,  // ✅ Campo obrigatório
+        caminho_storage: foto.caminhoStorage,
         tipo: 'avaria',
         etapa: 'conferencia',
         usuario_id: usuario.id,
@@ -309,17 +314,21 @@ export function OperacaoCargaPage() {
 
       if (fotosError) throw fotosError
 
-      // 3. Atualizar status da carga para 'com_avaria' se ainda não estiver
-      if (statusAtual !== 'com_avaria' && statusAtual !== 'finalizada') {
-        const { error: statusError } = await supabase
+      const statusAntes = statusAtual
+      if (statusAntes !== 'com_avaria' && statusAntes !== 'finalizada') {
+        await supabase
           .from('cargas')
           .update({ status: 'com_avaria' })
           .eq('id', carga.id)
-
-        if (statusError) console.error('Erro ao atualizar status:', statusError)
       }
 
-      // 4. Recarregar dados
+      if (statusAntes === 'conferencia') {
+        await supabase
+          .from('cargas')
+          .update({ status: 'conferencia' })
+          .eq('id', carga.id)
+      }
+
       const [fotosRes, avariasRes] = await Promise.all([
         buscarFotosDaCarga(carga.id),
         buscarAvariasDaCarga(carga.id),
@@ -327,7 +336,6 @@ export function OperacaoCargaPage() {
       setFotos(fotosRes.data || [])
       setAvarias(avariasRes.data || [])
 
-      // 5. Fechar modal e limpar campos
       setModalAvariaAberto(false)
       setFotosAvaria([])
       setDescricaoAvaria('')
@@ -345,6 +353,13 @@ export function OperacaoCargaPage() {
   async function handleAvancar() {
     if (!carga || !usuario || !etapaAtual) return
 
+    if (statusAtual === 'conferencia' && etapaAtual.proximo === 'finalizada') {
+      if (!assinaturaData) {
+        alert('A assinatura do operador é obrigatória para finalizar a operação.')
+        return
+      }
+    }
+
     if (statusAtual === 'conferencia') {
       if (!stats.concluido) {
         if (!confirm(`O checklist ainda não foi concluído (${stats.respondidos}/${stats.total}). Deseja finalizar mesmo assim?`)) {
@@ -356,6 +371,46 @@ export function OperacaoCargaPage() {
     if (!confirm(`Confirma avançar para "${etapaAtual.label}"?`)) return
 
     setProcessando(true)
+
+    if (statusAtual === 'conferencia' && etapaAtual.proximo === 'finalizada' && assinaturaData) {
+      try {
+        const fileExt = 'png'
+        const fileName = `assinatura_${carga.id}_${Date.now()}.${fileExt}`
+
+        const response = await fetch(assinaturaData)
+        const blob = await response.blob()
+
+        const { error: uploadError } = await supabase.storage
+          .from('fotos')
+          .upload(fileName, blob, {
+            cacheControl: '3600',
+            upsert: false,
+            contentType: 'image/png'
+          })
+
+        if (uploadError) throw uploadError
+
+        const { data: urlData } = supabase.storage
+          .from('fotos')
+          .getPublicUrl(fileName)
+
+        const { error: updateError } = await supabase
+          .from('cargas')
+          .update({
+            assinatura_url: urlData.publicUrl,
+            operador_nome: nomeOperador
+          })
+          .eq('id', carga.id)
+
+        if (updateError) throw updateError
+      } catch (error: any) {
+        console.error('Erro ao salvar assinatura:', error)
+        alert('Erro ao salvar assinatura: ' + error.message)
+        setProcessando(false)
+        return
+      }
+    }
+
     const { error } = await avancarEtapa(carga.id, etapaAtual.proximo, usuario.id)
     setProcessando(false)
 
@@ -470,7 +525,6 @@ export function OperacaoCargaPage() {
         </Card>
       )}
 
-      {/* ✅ Botão "Registrar Avaria" - visível apenas após iniciar a operação */}
       {statusAtual !== 'recebida' && statusAtual !== 'finalizada' && (
         <div className="mb-6">
           <Button
@@ -484,7 +538,6 @@ export function OperacaoCargaPage() {
         </div>
       )}
 
-      {/* SEÇÃO SEPARADA: FOTOS OBRIGATÓRIAS */}
       {fotosObrigatorias.length > 0 && (
         <Card className="mb-6 border-2 border-blue-200 bg-blue-50/30">
           <div className="flex items-center gap-3 mb-4">
@@ -494,26 +547,26 @@ export function OperacaoCargaPage() {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <FotoObrigatoriaCard
-              foto={fotosObrigatorias.find(f => f.tipo === 'placa')}
+              foto={fotosObrigatorias.find(f => f.tipo === ('placa' as TipoFoto))}
               label="Foto da Placa *"
               onClick={() => {
-                const foto = fotosObrigatorias.find(f => f.tipo === 'placa')
+                const foto = fotosObrigatorias.find(f => f.tipo === ('placa' as TipoFoto))
                 if (foto) setFotoExpandida(foto)
               }}
             />
             <FotoObrigatoriaCard
-              foto={fotosObrigatorias.find(f => f.tipo === 'carreta_fechada')}
+              foto={fotosObrigatorias.find(f => f.tipo === ('carreta_fechada' as TipoFoto))}
               label="Foto Carreta Fechada *"
               onClick={() => {
-                const foto = fotosObrigatorias.find(f => f.tipo === 'carreta_fechada')
+                const foto = fotosObrigatorias.find(f => f.tipo === ('carreta_fechada' as TipoFoto))
                 if (foto) setFotoExpandida(foto)
               }}
             />
             <FotoObrigatoriaCard
-              foto={fotosObrigatorias.find(f => f.tipo === 'carreta_aberta')}
+              foto={fotosObrigatorias.find(f => f.tipo === ('carreta_aberta' as TipoFoto))}
               label="Foto Carreta Aberta *"
               onClick={() => {
-                const foto = fotosObrigatorias.find(f => f.tipo === 'carreta_aberta')
+                const foto = fotosObrigatorias.find(f => f.tipo === ('carreta_aberta' as TipoFoto))
                 if (foto) setFotoExpandida(foto)
               }}
             />
@@ -521,7 +574,6 @@ export function OperacaoCargaPage() {
         </Card>
       )}
 
-      {/* SEÇÃO DE REGISTRO FOTOGRÁFICO - SEMPRE VISÍVEL */}
       <Card className="mb-6">
         <div className="flex items-center gap-3 mb-6">
           <ImageIcon className="w-6 h-6 text-blue-600" />
@@ -533,15 +585,15 @@ export function OperacaoCargaPage() {
               <h3 className="font-semibold text-gray-800">{textosFotos.antes.titulo}</h3>
               <Badge className="bg-blue-100 text-blue-800 text-xs">{textosFotos.antes.badge}</Badge>
             </div>
-            <FotoUploader 
-              cargaId={carga.id} 
-              etapa="antes" 
-              tipo={textosFotos.antes.tipoFoto} 
-              onUploadSucesso={handleUploadSucesso} 
+            <FotoUploader
+              cargaId={carga.id}
+              etapa="antes"
+              tipo={textosFotos.antes.tipoFoto}
+              onUploadSucesso={handleUploadSucesso}
             />
-            <GaleriaFotos 
-              cargaId={carga.id} 
-              etapa="antes" 
+            <GaleriaFotos
+              cargaId={carga.id}
+              etapa="antes"
               excluirTipos={TIPOS_FOTOS_OBRIGATORIAS}
               reloadTrigger={reloadTrigger}
             />
@@ -553,15 +605,15 @@ export function OperacaoCargaPage() {
                 <h3 className="font-semibold text-gray-800">{textosFotos.durante.titulo}</h3>
                 <Badge className="bg-purple-100 text-purple-800 text-xs">{textosFotos.durante.badge}</Badge>
               </div>
-              <FotoUploader 
-                cargaId={carga.id} 
-                etapa="durante" 
-                tipo={textosFotos.durante.tipoFoto} 
-                onUploadSucesso={handleUploadSucesso} 
+              <FotoUploader
+                cargaId={carga.id}
+                etapa="durante"
+                tipo={textosFotos.durante.tipoFoto}
+                onUploadSucesso={handleUploadSucesso}
               />
-              <GaleriaFotos 
-                cargaId={carga.id} 
-                etapa="durante" 
+              <GaleriaFotos
+                cargaId={carga.id}
+                etapa="durante"
                 reloadTrigger={reloadTrigger}
               />
             </div>
@@ -573,15 +625,15 @@ export function OperacaoCargaPage() {
                 <h3 className="font-semibold text-gray-800">{textosFotos.depois.titulo}</h3>
                 <Badge className="bg-green-100 text-green-800 text-xs">{textosFotos.depois.badge}</Badge>
               </div>
-              <FotoUploader 
-                cargaId={carga.id} 
-                etapa="depois" 
-                tipo={textosFotos.depois.tipoFoto} 
-                onUploadSucesso={handleUploadSucesso} 
+              <FotoUploader
+                cargaId={carga.id}
+                etapa="depois"
+                tipo={textosFotos.depois.tipoFoto}
+                onUploadSucesso={handleUploadSucesso}
               />
-              <GaleriaFotos 
-                cargaId={carga.id} 
-                etapa="depois" 
+              <GaleriaFotos
+                cargaId={carga.id}
+                etapa="depois"
                 reloadTrigger={reloadTrigger}
               />
             </div>
@@ -611,16 +663,24 @@ export function OperacaoCargaPage() {
                     <Spinner size="sm" />
                   </div>
                 )}
-                <ChecklistItem 
-                  item={item} 
-                  onSalvar={handleSalvarResposta} 
+                <ChecklistItem
+                  item={item}
+                  onSalvar={handleSalvarResposta}
                   desabilitado={false}
-                  cargaId={carga.id}
-                  usuarioId={usuario?.id}
+                  onAbrirModalAvaria={() => setModalAvariaAberto(true)}
                 />
               </div>
             ))}
           </div>
+
+          {statusAtual === 'conferencia' && (
+            <div className="mt-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+              <AssinaturaDigital
+                onAssinaturaChange={setAssinaturaData}
+                nomeOperador={nomeOperador}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -648,7 +708,6 @@ export function OperacaoCargaPage() {
         </Card>
       )}
 
-      {/* ✅ MODAL DE REGISTRO DE AVARIA */}
       {modalAvariaAberto && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
@@ -670,7 +729,6 @@ export function OperacaoCargaPage() {
             </div>
 
             <div className="p-6 space-y-6">
-              {/* Upload de fotos */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Fotos da Avaria *
@@ -712,7 +770,6 @@ export function OperacaoCargaPage() {
                 )}
               </div>
 
-              {/* Descrição da avaria */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Descrição da Avaria *
@@ -779,7 +836,7 @@ export function OperacaoCargaPage() {
               ✕ Fechar
             </button>
             <img
-              src={fotoExpandida.url}
+              src={fotoExpandida.url || ''}
               alt={fotoExpandida.tipo}
               className="w-full h-auto rounded-lg shadow-2xl"
             />

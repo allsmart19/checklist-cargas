@@ -150,14 +150,34 @@ export async function avancarEtapa(
 }
 
 // Busca detalhes de uma carga específica
+// Busca detalhes de uma carga específica
+// ✅ CORREÇÃO: Busca da tabela 'cargas' para incluir assinatura_url e operador_nome
 export async function buscarCargaDetalhe(cargaId: string) {
-  const { data, error } = await supabase
-    .from('vw_cargas_resumo')
+  // Busca dados completos da tabela cargas (inclui assinatura_url e operador_nome)
+  const { data: cargaData, error: cargaError } = await supabase
+    .from('cargas')
     .select('*')
     .eq('id', cargaId)
     .single()
 
-  return { data: data as CargaResumo | null, error }
+  if (cargaError || !cargaData) {
+    return { data: null, error: cargaError }
+  }
+
+  // Busca o nome do cliente para manter compatibilidade
+  const { data: clienteData } = await supabase
+    .from('clientes')
+    .select('nome')
+    .eq('id', cargaData.cliente_id)
+    .single()
+
+  // Monta o objeto no mesmo formato da view
+  const data = {
+    ...cargaData,
+    cliente_nome: clienteData?.nome || null,
+  }
+
+  return { data: data as CargaResumo | null, error: null }
 }
 
 // Gera número de carga automático (ex: CARG-2026-0001)

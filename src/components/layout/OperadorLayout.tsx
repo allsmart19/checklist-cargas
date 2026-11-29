@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { ClipboardList, Upload, Download, LogOut, Menu, X } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
+import { BotaoAjuda } from '@/components/ajuda/BotaoAjuda'
 
 const menuItems = [
   { path: '/operacao', label: 'Operações', icon: ClipboardList },
@@ -26,7 +27,6 @@ export function OperadorLayout() {
 
   return (
     <div className="flex h-screen bg-gray-50">
-      {/* Overlay escuro no mobile quando menu aberto */}
       {menuAberto && (
         <div
           className="fixed inset-0 bg-black/50 z-30 md:hidden"
@@ -34,7 +34,6 @@ export function OperadorLayout() {
         />
       )}
 
-      {/* Sidebar */}
       <aside className={`
         fixed md:static inset-y-0 left-0 z-40
         w-64 bg-blue-900 text-white flex flex-col
@@ -53,7 +52,6 @@ export function OperadorLayout() {
             <X className="w-6 h-6" />
           </button>
         </div>
-
         <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {menuItems.map((item) => {
             const ativo = location.pathname === item.path
@@ -74,7 +72,6 @@ export function OperadorLayout() {
             )
           })}
         </nav>
-
         <div className="p-4 border-t border-blue-800">
           <div className="mb-3 px-4">
             <p className="text-sm font-medium">{usuario?.nome}</p>
@@ -90,9 +87,7 @@ export function OperadorLayout() {
         </div>
       </aside>
 
-      {/* Conteúdo principal */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Header mobile */}
         <header className="md:hidden bg-blue-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-20">
           <button
             onClick={() => setMenuAberto(true)}
@@ -103,11 +98,13 @@ export function OperadorLayout() {
           <h1 className="font-bold text-lg">Checklist Cargas</h1>
           <div className="w-10" />
         </header>
-
         <main className="flex-1 overflow-y-auto p-3 md:p-8">
           <Outlet />
         </main>
       </div>
+
+      {/* ✅ Botão de Ajuda - visível em todas as telas do Operador */}
+      <BotaoAjuda />
     </div>
   )
 }
