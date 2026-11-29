@@ -40,10 +40,18 @@ export function OperadorLayout() {
         transform transition-transform duration-300 ease-in-out
         ${menuAberto ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
       `}>
+        {/* ✅ LOGO + TÍTULO no topo do menu lateral */}
         <div className="p-6 border-b border-blue-800 flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold">Checklist Cargas</h1>
-            <p className="text-sm text-blue-300 mt-1">Operação</p>
+          <div className="flex items-center gap-3">
+            <img
+              src="/logo.png"
+              alt="Logo Checklist Cargas"
+              className="w-10 h-10 object-contain"
+            />
+            <div>
+              <h1 className="text-xl font-bold">Checklist Cargas</h1>
+              <p className="text-sm text-blue-300 mt-1">Operação</p>
+            </div>
           </div>
           <button
             onClick={fecharMenu}
@@ -52,6 +60,7 @@ export function OperadorLayout() {
             <X className="w-6 h-6" />
           </button>
         </div>
+
         <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {menuItems.map((item) => {
             const ativo = location.pathname === item.path
@@ -72,6 +81,7 @@ export function OperadorLayout() {
             )
           })}
         </nav>
+
         <div className="p-4 border-t border-blue-800">
           <div className="mb-3 px-4">
             <p className="text-sm font-medium">{usuario?.nome}</p>
@@ -88,6 +98,7 @@ export function OperadorLayout() {
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        {/* ✅ Header mobile com LOGO */}
         <header className="md:hidden bg-blue-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-20">
           <button
             onClick={() => setMenuAberto(true)}
@@ -95,9 +106,17 @@ export function OperadorLayout() {
           >
             <Menu className="w-6 h-6" />
           </button>
-          <h1 className="font-bold text-lg">Checklist Cargas</h1>
+          <div className="flex items-center gap-2">
+            <img
+              src="/logo.png"
+              alt="Logo"
+              className="w-6 h-6 object-contain"
+            />
+            <h1 className="font-bold text-lg">Checklist Cargas</h1>
+          </div>
           <div className="w-10" />
         </header>
+
         <main className="flex-1 overflow-y-auto p-3 md:p-8">
           <Outlet />
         </main>
