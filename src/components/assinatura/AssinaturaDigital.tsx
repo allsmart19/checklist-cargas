@@ -10,13 +10,13 @@ function aplicarEstiloCaneta(ctx: CanvasRenderingContext2D) {
   ctx.save()
   ctx.setLineDash([])
   ctx.strokeStyle = '#000000'
-  ctx.lineWidth = 4.5
+  ctx.lineWidth = 2.5
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   ctx.restore()
   ctx.setLineDash([])
   ctx.strokeStyle = '#000000'
-  ctx.lineWidth = 4.5
+  ctx.lineWidth = 2.5
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
 }
