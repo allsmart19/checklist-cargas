@@ -43,10 +43,18 @@ export function AdminLayout() {
         transform transition-transform duration-300 ease-in-out
         ${menuAberto ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
       `}>
+        {/* ✅ LOGO + TÍTULO no topo do menu */}
         <div className="p-6 border-b border-blue-800 flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold">Checklist Cargas</h1>
-            <p className="text-sm text-blue-300 mt-1">Painel Administrativo</p>
+          <div className="flex items-center gap-3">
+            <img
+              src="/logo.png"
+              alt="Logo Checklist Cargas"
+              className="w-10 h-10 object-contain"
+            />
+            <div>
+              <h1 className="text-xl font-bold">Checklist Cargas</h1>
+              <p className="text-sm text-blue-300 mt-1">Painel Administrativo</p>
+            </div>
           </div>
           <button
             onClick={fecharMenu}
@@ -76,7 +84,6 @@ export function AdminLayout() {
             )
           })}
         </nav>
-
         <div className="p-4 border-t border-blue-800">
           <div className="mb-3 px-4">
             <p className="text-sm font-medium">{usuario?.nome}</p>
@@ -102,10 +109,13 @@ export function AdminLayout() {
           >
             <Menu className="w-6 h-6" />
           </button>
-          <h1 className="font-bold text-lg">Checklist Cargas</h1>
+          {/* ✅ LOGO + TÍTULO no header mobile */}
+          <div className="flex items-center gap-2">
+            <img src="/logo.png" alt="Logo" className="w-6 h-6 object-contain" />
+            <h1 className="font-bold text-lg">Checklist Cargas</h1>
+          </div>
           <div className="w-10" /> {/* Espaço para centralizar o título */}
         </header>
-
         <main className="flex-1 overflow-y-auto p-3 md:p-8">
           <Outlet />
         </main>
