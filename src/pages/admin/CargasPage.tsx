@@ -9,6 +9,43 @@ import { STATUS_CARGA_LABELS, STATUS_CARGA_CORES } from '@/constants/status'
 import { formatarDataHora } from '@/utils/formatters'
 import type { CargaResumo } from '@/types'
 
+// ============================================================
+// ✅ FUNÇÃO AUXILIAR: Formata o número da carga para exibição
+// Remove o prefixo "N/A-" quando for código gerado automaticamente
+// ============================================================
+function formatarNumeroCargaExibicao(valor: string | null | undefined): string {
+  if (!valor) return '—'
+  if (valor.startsWith('N/A-')) {
+    return valor.replace('N/A-', '')
+  }
+  return valor
+}
+
+// ============================================================
+// ✅ FUNÇÕES AUXILIARES: Lógica de status para a listagem
+// ============================================================
+function getStatusExibicao(carga: CargaResumo): string {
+  // Se o status já é finalizada, mostra Finalizada
+  if (carga.status === 'finalizada') return 'Finalizada'
+  
+  // Se o status é 'com_avaria' mas existe um indicador de finalização na view,
+  // exibe como 'Finalizada' para refletir que a operação foi concluída.
+  const cargaAny = carga as any
+  if (carga.status === 'com_avaria' && (cargaAny.data_hora_finalizacao || cargaAny.finalizada_em || cargaAny.data_finalizacao)) {
+    return 'Finalizada'
+  }
+  
+  // Caso contrário, usa o label padrão do status
+  return STATUS_CARGA_LABELS[carga.status] || carga.status
+}
+
+function getStatusCor(carga: CargaResumo): string {
+  const statusExibicao = getStatusExibicao(carga)
+  if (statusExibicao === 'Finalizada') return 'bg-green-100 text-green-800'
+  if (statusExibicao === 'Com Avaria') return 'bg-red-100 text-red-800'
+  return STATUS_CARGA_CORES[carga.status] || 'bg-gray-100 text-gray-800'
+}
+
 export function CargasPage() {
   const navigate = useNavigate()
   const [cargas, setCargas] = useState<CargaResumo[]>([])
@@ -39,6 +76,7 @@ export function CargasPage() {
       c.cliente_nome?.toLowerCase().includes(busca.toLowerCase()) ||
       c.nota_fiscal?.toLowerCase().includes(busca.toLowerCase())
 
+    // ✅ O filtro de status usa o status REAL do banco para não esconder cargas com avaria finalizadas
     const matchStatus = !filtroStatus || c.status === filtroStatus
 
     return matchBusca && matchStatus
@@ -123,7 +161,8 @@ export function CargasPage() {
                 {cargasFiltradas.map((carga) => (
                   <tr key={carga.id} className="border-b border-gray-100 hover:bg-gray-50">
                     <td className="py-3 px-4 text-sm font-medium text-gray-900">
-                      {carga.numero_carga}
+                      {/* ✅ Formata o número removendo o prefixo N/A- */}
+                      {formatarNumeroCargaExibicao(carga.numero_carga)}
                     </td>
                     <td className="py-3 px-4 text-sm text-gray-700">
                       {carga.cliente_nome || '—'}
@@ -132,9 +171,9 @@ export function CargasPage() {
                       {carga.nota_fiscal || '—'}
                     </td>
                     <td className="py-3 px-4">
-                      {/* ✅ Usa o status REAL do banco de dados */}
-                      <Badge className={STATUS_CARGA_CORES[carga.status]}>
-                        {STATUS_CARGA_LABELS[carga.status]}
+                      {/* ✅ Usa a lógica corrigida de exibição e cor do status */}
+                      <Badge className={getStatusCor(carga)}>
+                        {getStatusExibicao(carga)}
                       </Badge>
                     </td>
                     <td className="py-3 px-4 text-sm text-gray-700">

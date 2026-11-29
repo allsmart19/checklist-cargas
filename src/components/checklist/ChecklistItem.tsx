@@ -4,31 +4,41 @@ import type { ChecklistResposta, RespostaChecklist } from '@/types'
 
 interface ChecklistItemProps {
   item: ChecklistResposta
-  // A assinatura agora exige o ID como primeiro parâmetro
   onSalvar: (id: string, resposta: RespostaChecklist, observacao: string) => void
   desabilitado?: boolean
+  // ✅ Nova prop: callback para abrir modal externo de avaria
+  onAbrirModalAvaria?: () => void
 }
 
-// ✅ ALTERAÇÃO AQUI: Apenas os 'label' foram mudados para exibição. Os 'valor' permanecem iguais para o banco de dados.
 const OPCOES: { valor: RespostaChecklist; label: string; cor: string; icone: any }[] = [
   { valor: 'ok', label: 'SIM', cor: 'bg-green-100 text-green-700 border-green-300 hover:bg-green-200', icone: CheckCircle },
   { valor: 'nao_ok', label: 'NÃO', cor: 'bg-red-100 text-red-700 border-red-300 hover:bg-red-200', icone: XCircle },
   { valor: 'nao_verificado', label: 'Não verificado', cor: 'bg-gray-100 text-gray-700 border-gray-300 hover:bg-gray-200', icone: HelpCircle },
 ]
-export function ChecklistItem({ item, onSalvar, desabilitado = false }: ChecklistItemProps) {
+
+export function ChecklistItem({ item, onSalvar, desabilitado = false, onAbrirModalAvaria }: ChecklistItemProps) {
   const [observacao, setObservacao] = useState(item.observacao || '')
   const [editandoObs, setEditandoObs] = useState(false)
-
   const opcaoSelecionada = OPCOES.find(o => o.valor === item.resposta)
+
+  // ✅ Detecta se é o item de avaria
+  const ehItemAvaria = item.item.toLowerCase().includes('avaria')
 
   function handleSelecionar(valor: RespostaChecklist) {
     if (desabilitado) return
-    // CORREÇÃO: Passamos o item.id como primeiro argumento
+
+    // ✅ Se for item de avaria e clicar em NÃO, abre o modal externo unificado
+    if (ehItemAvaria && valor === 'nao_ok' && onAbrirModalAvaria) {
+      onSalvar(item.id, valor, observacao)
+      // Abre o modal unificado de avaria
+      setTimeout(() => onAbrirModalAvaria(), 100)
+      return
+    }
+
     onSalvar(item.id, valor, observacao)
   }
 
   function handleSalvarObs() {
-    // CORREÇÃO: Passamos o item.id como primeiro argumento
     onSalvar(item.id, item.resposta, observacao)
     setEditandoObs(false)
   }
