@@ -399,160 +399,168 @@ export function ModalAjuda({ aberto, onFechar }: ModalAjudaProps) {
   const secaoAtual = SECOES_MANUAL.find(s => s.id === secaoAtiva)
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl max-w-6xl w-full max-h-[90vh] flex overflow-hidden shadow-2xl">
-        {/* Sidebar com navegação */}
-        <div className="w-72 bg-gray-50 border-r border-gray-200 overflow-y-auto flex-shrink-0">
-          <div className="p-4 border-b border-gray-200 bg-white">
-            <div className="flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-blue-600" />
-              <h2 className="font-bold text-gray-900">Manual de Uso</h2>
+    <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-2 sm:p-4">
+      <div className="bg-white rounded-xl w-[95%] sm:w-[90%] md:w-[85%] lg:max-w-6xl max-h-[95vh] sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+        {/* Header compacto no topo */}
+        <div className="flex items-center justify-between p-3 sm:p-4 border-b border-gray-200 bg-white flex-shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <BookOpen className="w-5 h-5 text-blue-600 flex-shrink-0" />
+            <div className="min-w-0">
+              <h2 className="font-bold text-gray-900 text-sm sm:text-base truncate">Manual de Uso</h2>
+              <p className="text-xs text-gray-500 hidden sm:block">Sistema de Controle de Cargas</p>
             </div>
-            <p className="text-xs text-gray-500 mt-1">Sistema de Controle de Cargas</p>
           </div>
-
-          <nav className="p-2 space-y-1">
-            {SECOES_MANUAL.map((secao) => {
-              const Icone = secao.icone
-              const ativo = secaoAtiva === secao.id
-              return (
-                <button
-                  key={secao.id}
-                  onClick={() => setSecaoAtiva(secao.id)}
-                  className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left text-sm transition-colors ${
-                    ativo
-                      ? 'bg-blue-100 text-blue-800 font-medium'
-                      : 'text-gray-700 hover:bg-gray-100'
-                  }`}
-                >
-                  <Icone className="w-4 h-4 flex-shrink-0" />
-                  <span className="flex-1">{secao.titulo}</span>
-                  {ativo && <ChevronRight className="w-4 h-4" />}
-                </button>
-              )
-            })}
-          </nav>
+          <button
+            onClick={onFechar}
+            className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors flex-shrink-0"
+            title="Fechar"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
-        {/* Conteúdo principal */}
-        <div className="flex-1 flex flex-col min-w-0">
-          {/* Header */}
-          <div className="flex items-center justify-between p-4 border-b border-gray-200 bg-white">
-            <div className="flex items-center gap-3">
+        {/* Layout adaptativo: coluna no mobile, linha no desktop */}
+        <div className="flex flex-col md:flex-row flex-1 min-h-0">
+          {/* Sidebar com navegação */}
+          <div className="w-full md:w-72 lg:w-80 bg-gray-50 border-b md:border-b-0 md:border-r border-gray-200 overflow-y-auto flex-shrink-0 max-h-[40vh] md:max-h-none">
+            <nav className="p-2 space-y-1">
+              {SECOES_MANUAL.map((secao) => {
+                const Icone = secao.icone
+                const ativo = secaoAtiva === secao.id
+                return (
+                  <button
+                    key={secao.id}
+                    onClick={() => setSecaoAtiva(secao.id)}
+                    className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left text-xs sm:text-sm transition-colors ${
+                      ativo
+                        ? 'bg-blue-100 text-blue-800 font-medium'
+                        : 'text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <Icone className="w-4 h-4 flex-shrink-0" />
+                    <span className="flex-1 truncate">{secao.titulo}</span>
+                    {ativo && <ChevronRight className="w-4 h-4 flex-shrink-0" />}
+                  </button>
+                )
+              })}
+            </nav>
+          </div>
+
+          {/* Conteúdo principal */}
+          <div className="flex-1 flex flex-col min-w-0 min-h-0">
+            {/* Header da seção */}
+            <div className="flex items-center gap-2 sm:gap-3 p-3 sm:p-4 border-b border-gray-200 bg-white flex-shrink-0">
               {secaoAtual && (
                 <>
-                  <div className={`p-2 rounded-lg ${secaoAtual.cor}`}>
-                    <secaoAtual.icone className="w-5 h-5" />
+                  <div className={`p-2 rounded-lg ${secaoAtual.cor} flex-shrink-0`}>
+                    <secaoAtual.icone className="w-4 h-4 sm:w-5 sm:h-5" />
                   </div>
-                  <h3 className="text-lg font-bold text-gray-900">{secaoAtual.titulo}</h3>
+                  <h3 className="text-sm sm:text-lg font-bold text-gray-900 truncate">
+                    {secaoAtual.titulo}
+                  </h3>
                 </>
               )}
             </div>
-            <button
-              onClick={onFechar}
-              className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-              title="Fechar"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
 
-          {/* Conteúdo scrollável */}
-          <div className="flex-1 overflow-y-auto p-6">
-            {secaoAtual && (
-              <div className="space-y-6">
-                {secaoAtual.conteudo.map((bloco, index) => (
-                  <Card key={index} className="border border-gray-200">
-                    <div className="space-y-4">
-                      {/* Descrição */}
-                      <p className="text-gray-700 leading-relaxed">{bloco.descricao}</p>
+            {/* Conteúdo scrollável */}
+            <div className="flex-1 overflow-y-auto p-3 sm:p-4 md:p-6">
+              {secaoAtual && (
+                <div className="space-y-4 sm:space-y-6">
+                  {secaoAtual.conteudo.map((bloco, index) => (
+                    <Card key={index} className="border border-gray-200">
+                      <div className="space-y-3 sm:space-y-4 p-3 sm:p-4">
+                        {/* Descrição */}
+                        <p className="text-gray-700 leading-relaxed text-xs sm:text-sm">
+                          {bloco.descricao}
+                        </p>
 
-                      {/* Passos */}
-                      {bloco.passos && bloco.passos.length > 0 && (
-                        <div>
-                          <h4 className="text-sm font-bold text-gray-900 mb-2 flex items-center gap-2">
-                            <CheckCircle className="w-4 h-4 text-green-600" />
-                            Passo a Passo
-                          </h4>
-                          <ul className="space-y-2">
-                            {bloco.passos.map((passo, i) => (
-                              <li key={i} className="flex items-start gap-2 text-sm text-gray-700">
-                                <span className="text-blue-600 font-medium mt-0.5">•</span>
-                                <span>{passo}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
+                        {/* Passos */}
+                        {bloco.passos && bloco.passos.length > 0 && (
+                          <div>
+                            <h4 className="text-xs sm:text-sm font-bold text-gray-900 mb-2 flex items-center gap-2">
+                              <CheckCircle className="w-3 h-3 sm:w-4 sm:h-4 text-green-600 flex-shrink-0" />
+                              Passo a Passo
+                            </h4>
+                            <ul className="space-y-1.5 sm:space-y-2">
+                              {bloco.passos.map((passo, i) => (
+                                <li key={i} className="flex items-start gap-2 text-xs sm:text-sm text-gray-700">
+                                  <span className="text-blue-600 font-medium mt-0.5 flex-shrink-0">•</span>
+                                  <span>{passo}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
 
-                      {/* Dicas */}
-                      {bloco.dicas && bloco.dicas.length > 0 && (
-                        <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                          <h4 className="text-sm font-bold text-blue-900 mb-2 flex items-center gap-2">
-                            <BookOpen className="w-4 h-4" />
-                            Dicas Importantes
-                          </h4>
-                          <ul className="space-y-1.5">
-                            {bloco.dicas.map((dica, i) => (
-                              <li key={i} className="text-sm text-blue-800 flex items-start gap-2">
-                                <span className="text-blue-600 mt-0.5">💡</span>
-                                <span>{dica}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
+                        {/* Dicas */}
+                        {bloco.dicas && bloco.dicas.length > 0 && (
+                          <div className="bg-blue-50 border border-blue-200 rounded-lg p-2 sm:p-3">
+                            <h4 className="text-xs sm:text-sm font-bold text-blue-900 mb-1.5 sm:mb-2 flex items-center gap-2">
+                              <BookOpen className="w-3 h-3 sm:w-4 sm:h-4 flex-shrink-0" />
+                              Dicas Importantes
+                            </h4>
+                            <ul className="space-y-1 sm:space-y-1.5">
+                              {bloco.dicas.map((dica, i) => (
+                                <li key={i} className="text-xs sm:text-sm text-blue-800 flex items-start gap-2">
+                                  <span className="flex-shrink-0">💡</span>
+                                  <span>{dica}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
 
-                      {/* Observações */}
-                      {bloco.observacoes && bloco.observacoes.length > 0 && (
-                        <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
-                          <h4 className="text-sm font-bold text-amber-900 mb-2 flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4" />
-                            Observações
-                          </h4>
-                          <ul className="space-y-1.5">
-                            {bloco.observacoes.map((obs, i) => (
-                              <li key={i} className="text-sm text-amber-800 flex items-start gap-2">
-                                <span className="text-amber-600 mt-0.5">⚠️</span>
-                                <span>{obs}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Footer */}
-          <div className="p-4 border-t border-gray-200 bg-gray-50 flex justify-between items-center">
-            <div className="text-xs text-gray-500">
-              Sistema de Controle de Cargas Portuárias v1.0
+                        {/* Observações */}
+                        {bloco.observacoes && bloco.observacoes.length > 0 && (
+                          <div className="bg-amber-50 border border-amber-200 rounded-lg p-2 sm:p-3">
+                            <h4 className="text-xs sm:text-sm font-bold text-amber-900 mb-1.5 sm:mb-2 flex items-center gap-2">
+                              <AlertTriangle className="w-3 h-3 sm:w-4 sm:h-4 flex-shrink-0" />
+                              Observações
+                            </h4>
+                            <ul className="space-y-1 sm:space-y-1.5">
+                              {bloco.observacoes.map((obs, i) => (
+                                <li key={i} className="text-xs sm:text-sm text-amber-800 flex items-start gap-2">
+                                  <span className="flex-shrink-0">⚠️</span>
+                                  <span>{obs}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              )}
             </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => {
-                  const idx = SECOES_MANUAL.findIndex(s => s.id === secaoAtiva)
-                  if (idx > 0) setSecaoAtiva(SECOES_MANUAL[idx - 1].id)
-                }}
-                disabled={SECOES_MANUAL.findIndex(s => s.id === secaoAtiva) === 0}
-                className="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-lg hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                ← Anterior
-              </button>
-              <button
-                onClick={() => {
-                  const idx = SECOES_MANUAL.findIndex(s => s.id === secaoAtiva)
-                  if (idx < SECOES_MANUAL.length - 1) setSecaoAtiva(SECOES_MANUAL[idx + 1].id)
-                }}
-                disabled={SECOES_MANUAL.findIndex(s => s.id === secaoAtiva) === SECOES_MANUAL.length - 1}
-                className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Próximo →
-              </button>
+
+            {/* Footer com navegação */}
+            <div className="p-3 sm:p-4 border-t border-gray-200 bg-gray-50 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2 flex-shrink-0">
+              <div className="text-xs text-gray-500 text-center sm:text-left">
+                Sistema de Controle de Cargas Portuárias v1.0
+              </div>
+              <div className="flex gap-2 justify-center">
+                <button
+                  onClick={() => {
+                    const idx = SECOES_MANUAL.findIndex(s => s.id === secaoAtiva)
+                    if (idx > 0) setSecaoAtiva(SECOES_MANUAL[idx - 1].id)
+                  }}
+                  disabled={SECOES_MANUAL.findIndex(s => s.id === secaoAtiva) === 0}
+                  className="px-3 py-1.5 text-xs sm:text-sm bg-white border border-gray-300 rounded-lg hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  ← Anterior
+                </button>
+                <button
+                  onClick={() => {
+                    const idx = SECOES_MANUAL.findIndex(s => s.id === secaoAtiva)
+                    if (idx < SECOES_MANUAL.length - 1) setSecaoAtiva(SECOES_MANUAL[idx + 1].id)
+                  }}
+                  disabled={SECOES_MANUAL.findIndex(s => s.id === secaoAtiva) === SECOES_MANUAL.length - 1}
+                  className="px-3 py-1.5 text-xs sm:text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Próximo →
+                </button>
+              </div>
             </div>
           </div>
         </div>
