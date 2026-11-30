@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { LayoutDashboard, Package, Database, Users, ShieldAlert, LogOut, Menu, X } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
+import { BotaoAjuda } from '@/components/ajuda/BotaoAjuda'
 
 const menuItems = [
   { path: '/admin', label: 'Dashboard', icon: LayoutDashboard },
@@ -84,6 +85,7 @@ export function AdminLayout() {
             )
           })}
         </nav>
+
         <div className="p-4 border-t border-blue-800">
           <div className="mb-3 px-4">
             <p className="text-sm font-medium">{usuario?.nome}</p>
@@ -120,6 +122,9 @@ export function AdminLayout() {
           <Outlet />
         </main>
       </div>
+
+      {/* ✅ Botão de Ajuda - visível em todas as telas do Administrador */}
+      <BotaoAjuda />
     </div>
   )
 }
