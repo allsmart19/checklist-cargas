@@ -16,7 +16,8 @@ import {
   User,
   ZoomIn,
   Camera,
-  PenTool
+  PenTool,
+  Lock
 } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
@@ -55,7 +56,7 @@ const LABELS_FOTOS_OBRIGATORIAS: Record<string, string> = {
 export function DetalheCargaPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-
+  
   const [carregando, setCarregando] = useState(true)
   const [excluindo, setExcluindo] = useState(false)
   const [gerandoPDF, setGerandoPDF] = useState(false)
@@ -67,6 +68,12 @@ export function DetalheCargaPage() {
   const [nomeOperador, setNomeOperador] = useState<string>('—')
   const [fotoExpandida, setFotoExpandida] = useState<Foto | null>(null)
   const [assinaturaExpandida, setAssinaturaExpandida] = useState<string | null>(null)
+
+  // ✅ NOVOS ESTADOS: Modal de confirmação de senha para exclusão
+  const [modalSenhaAberto, setModalSenhaAberto] = useState(false)
+  const [senhaAdmin, setSenhaAdmin] = useState('')
+  const [erroSenha, setErroSenha] = useState('')
+  const [validandoSenha, setValidandoSenha] = useState(false)
 
   useEffect(() => {
     async function carregar() {
@@ -84,28 +91,27 @@ export function DetalheCargaPage() {
       setAvarias(resAvar.data || [])
       setHistorico(resHist.data || [])
       setFotos(resFoto.data || [])
-
-      let usuarioId = resCarga.data?.criado_por
-      if (!usuarioId && resCheck.data && resCheck.data.length > 0) {
-        const itemComUsuario = resCheck.data.find(item => item.usuario_id)
-        if (itemComUsuario) usuarioId = itemComUsuario.usuario_id
+        let usuarioId = resCarga.data?.criado_por
+        if (!usuarioId && resCheck.data && resCheck.data.length > 0) {
+          const itemComUsuario = resCheck.data.find(item => item.usuario_id)
+          if (itemComUsuario) usuarioId = itemComUsuario.usuario_id
+        }
+        if (!usuarioId && resHist.data && resHist.data.length > 0) {
+          const eventoComUsuario = resHist.data.find(evento => evento.usuario_id)
+          if (eventoComUsuario) usuarioId = eventoComUsuario.usuario_id
+        }
+        if (usuarioId) {
+          const { data: usuarioData } = await supabase
+            .from('usuarios')
+            .select('nome')
+            .eq('id', usuarioId)
+            .single()
+          if (usuarioData) setNomeOperador(usuarioData.nome)
+        }
+        setCarregando(false)
       }
-      if (!usuarioId && resHist.data && resHist.data.length > 0) {
-        const eventoComUsuario = resHist.data.find(evento => evento.usuario_id)
-        if (eventoComUsuario) usuarioId = eventoComUsuario.usuario_id
-      }
-      if (usuarioId) {
-        const { data: usuarioData } = await supabase
-          .from('usuarios')
-          .select('nome')
-          .eq('id', usuarioId)
-          .single()
-        if (usuarioData) setNomeOperador(usuarioData.nome)
-      }
-      setCarregando(false)
-    }
-    carregar()
-  }, [id])
+      carregar()
+    }, [id])
 
   const ehCarregamento = carga?.tipo_carga === 'carregamento'
 
@@ -217,20 +223,77 @@ export function DetalheCargaPage() {
     }
   }
 
-  async function handleExcluir() {
+  // ✅ Abre o modal de confirmação de senha (não exclui diretamente)
+  function handleExcluir() {
     if (!carga) return
-    if (!confirm(`⚠️ ATENÇÃO: Confirma excluir permanentemente esta operação?\n\nCarga: ${formatarNumeroCargaExibicao(carga.numero_carga)}\nTipo: ${carga.tipo_carga === 'carregamento' ? 'Carregamento' : 'Descarregamento'}\n\nEsta ação NÃO pode ser desfeita e excluirá:\n- Dados da carga\n- Checklist\n- Fotos\n- Histórico\n- Avarias`)) {
+    setSenhaAdmin('')
+    setErroSenha('')
+    setModalSenhaAberto(true)
+  }
+
+  function fecharModalSenha() {
+    if (validandoSenha || excluindo) return
+    setModalSenhaAberto(false)
+    setSenhaAdmin('')
+    setErroSenha('')
+  }
+
+  // ✅ Valida a senha do admin logado e, se correta, executa a exclusão
+  async function handleConfirmarExclusao() {
+    if (!carga) return
+    if (!senhaAdmin) {
+      setErroSenha('Digite a senha para confirmar a exclusão.')
       return
     }
-    setExcluindo(true)
-    const { error } = await excluirCarga(carga.id)
-    setExcluindo(false)
-    if (error) {
-      alert('Erro ao excluir carga: ' + error.message)
-      return
+
+    setValidandoSenha(true)
+    setErroSenha('')
+
+    try {
+      // Obtém o e-mail do usuário autenticado
+      const { data: { user } } = await supabase.auth.getUser()
+      const email = user?.email
+
+      if (!email) {
+        throw new Error('Não foi possível identificar o usuário logado.')
+      }
+
+      // Valida a senha via RPC (compara com o hash do Supabase Auth, sem deslogar)
+      const { data: valido, error: erroRpc } = await supabase.rpc('validar_senha_usuario', {
+        p_email: email,
+        p_senha: senhaAdmin
+      })
+
+      if (erroRpc) {
+        throw new Error('Erro ao validar senha. Verifique a função no banco.')
+      }
+
+      if (!valido) {
+        setErroSenha('Senha incorreta. Tente novamente.')
+        setValidandoSenha(false)
+        return
+      }
+
+      // ✅ Senha correta → executa a exclusão
+      setExcluindo(true)
+      const { error } = await excluirCarga(carga.id)
+      setExcluindo(false)
+      setValidandoSenha(false)
+
+      if (error) {
+        alert('Erro ao excluir carga: ' + error.message)
+        return
+      }
+
+      setModalSenhaAberto(false)
+      alert('Operação excluída com sucesso!')
+      navigate('/admin/cargas')
+    } catch (error: any) {
+      console.error('Erro ao excluir:', error)
+      setErroSenha(error.message || 'Erro ao confirmar a exclusão.')
+      setValidandoSenha(false)
+      setExcluindo(false)
     }
-    alert('Operação excluída com sucesso!')
-    navigate('/admin/cargas')
   }
 
   return (
@@ -400,7 +463,6 @@ export function DetalheCargaPage() {
               </div>
             ))}
           </div>
-
           {fotosAvaria.length > 0 && (
             <div className="mt-4 pt-4 border-t border-red-100">
               <p className="text-sm font-semibold text-red-900 mb-3 flex items-center gap-2">
@@ -535,6 +597,100 @@ export function DetalheCargaPage() {
               <p className="text-sm text-gray-700">
                 <strong>Operador:</strong> {nomeOperadorAssinatura}
               </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ✅ MODAL DE CONFIRMAÇÃO DE SENHA PARA EXCLUSÃO */}
+      {modalSenhaAberto && (
+        <div
+          className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
+          onClick={fecharModalSenha}
+        >
+          <div
+            className="relative w-full max-w-md bg-white rounded-lg shadow-xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="p-6">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
+                  <Lock className="w-5 h-5 text-red-600" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">Confirmar Exclusão</h3>
+                  <p className="text-xs text-gray-500">Ação irreversível</p>
+                </div>
+              </div>
+
+              <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg">
+                <p className="text-sm font-medium text-red-800 mb-2">
+                  ⚠️ Esta ação NÃO pode ser desfeita e excluirá permanentemente:
+                </p>
+                <ul className="text-xs text-red-700 space-y-1 list-disc list-inside">
+                  <li>Dados da carga <strong>{formatarNumeroCargaExibicao(carga.numero_carga)}</strong></li>
+                  <li>Checklist e avarias</li>
+                  <li>Fotos e histórico</li>
+                  <li>Assinatura digital</li>
+                </ul>
+              </div>
+
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Digite sua senha de administrador para confirmar:
+              </label>
+              <input
+                type="password"
+                value={senhaAdmin}
+                onChange={(e) => {
+                  setSenhaAdmin(e.target.value)
+                  if (erroSenha) setErroSenha('')
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !validandoSenha && !excluindo) {
+                    handleConfirmarExclusao()
+                  }
+                }}
+                placeholder="Senha do administrador"
+                autoFocus
+                disabled={validandoSenha || excluindo}
+                className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-red-500 disabled:opacity-60"
+              />
+
+              {erroSenha && (
+                <p className="text-xs text-red-600 mt-2 flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3" />
+                  {erroSenha}
+                </p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-3 px-6 pb-6">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={fecharModalSenha}
+                disabled={validandoSenha || excluindo}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                onClick={handleConfirmarExclusao}
+                disabled={validandoSenha || excluindo || !senhaAdmin}
+                className="bg-red-600 hover:bg-red-700 text-white flex items-center gap-2"
+              >
+                {validandoSenha || excluindo ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {excluindo ? 'Excluindo...' : 'Validando...'}
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-4 h-4" />
+                    Confirmar Exclusão
+                  </>
+                )}
+              </Button>
             </div>
           </div>
         </div>
