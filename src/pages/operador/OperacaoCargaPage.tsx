@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useCallback } from 'react'
+import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -36,6 +36,7 @@ import { supabase } from '@/lib/supabase'
 import type { CargaResumo, StatusCarga, ChecklistResposta, RespostaChecklist, TipoFoto, Foto, Avaria } from '@/types'
 
 type TipoOperacao = 'carregamento' | 'descarregamento'
+type TipoFotoObrigatoria = 'placa' | 'carreta_fechada' | 'carreta_aberta' | 'lacre'
 
 interface FotoAvariaInfo {
   url: string
@@ -121,11 +122,27 @@ function formatarNumeroCargaExibicao(valor: string | null | undefined): string {
   return valor
 }
 
-const TIPOS_FOTOS_OBRIGATORIAS = ['placa', 'carreta_fechada', 'carreta_aberta']
+// ✅ Tipos base de fotos obrigatórias (para todos os veículos)
+const TIPOS_FOTOS_OBRIGATORIAS_BASE: TipoFotoObrigatoria[] = ['placa', 'carreta_fechada', 'carreta_aberta']
+
+// ✅ Labels das fotos obrigatórias (inclui 'lacre' para container)
 const LABELS_FOTOS_OBRIGATORIAS: Record<string, string> = {
   placa: 'Foto da Placa',
   carreta_fechada: 'Foto Carreta Fechada',
   carreta_aberta: 'Foto Carreta Aberta',
+  lacre: 'Foto do Lacre',
+}
+
+// ✅ Função robusta para detectar se é container (testa múltiplos valores possíveis)
+function ehContainer(tipoVeiculo: string | null | undefined): boolean {
+  if (!tipoVeiculo) return false
+  const tipo = tipoVeiculo.toLowerCase().trim()
+  return (
+    tipo === 'container' ||
+    tipo === 'carreta_container' ||
+    tipo === 'carreta container' ||
+    tipo.includes('container')
+  )
 }
 
 export function OperacaoCargaPage() {
@@ -142,6 +159,7 @@ export function OperacaoCargaPage() {
   const [reloadTrigger, setReloadTrigger] = useState(0)
   const [fotoExpandida, setFotoExpandida] = useState<Foto | null>(null)
   const [isReloading, setIsReloading] = useState(false)
+  const reloadTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [modalAvariaAberto, setModalAvariaAberto] = useState(false)
   const [fotosAvaria, setFotosAvaria] = useState<FotoAvariaInfo[]>([])
@@ -153,24 +171,53 @@ export function OperacaoCargaPage() {
   const [nomeOperador, setNomeOperador] = useState<string>('')
 
   useEffect(() => {
+    return () => {
+      if (reloadTimeoutRef.current) {
+        clearTimeout(reloadTimeoutRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    let ativo = true
+
     async function load() {
-      if (!id) return
+      if (!id) {
+        if (ativo) setCarregando(false)
+        return
+      }
+
+      setCarregando(true)
       const { data } = await buscarCargaDetalhe(id)
+      if (!ativo) return
+
       setCarga(data)
 
       if (data) {
+        const tipoVeiculo = (data as any)?.tipo_veiculo
+        console.log('🔍 DEBUG - Tipo de veículo no banco:', tipoVeiculo)
+        console.log('🔍 DEBUG - É container?', ehContainer(tipoVeiculo))
+        console.log('🔍 DEBUG - Dados completos da carga:', data)
+
         const [checklistRes, fotosRes, avariasRes] = await Promise.all([
           buscarChecklist(data.id),
           buscarFotosDaCarga(data.id),
           buscarAvariasDaCarga(data.id),
         ])
+        if (!ativo) return
+
         setChecklist(checklistRes.data || [])
         setFotos(fotosRes.data || [])
         setAvarias(avariasRes.data || [])
       }
-      setCarregando(false)
+
+      if (ativo) setCarregando(false)
     }
+
     load()
+    return () => {
+      ativo = false
+    }
   }, [id])
 
   useEffect(() => {
@@ -200,15 +247,42 @@ export function OperacaoCargaPage() {
   const ehSiderOuTruck = carga ? ehCarretaAbertaOuFechada(carga) : false
   const labelTipoVeiculo = carga ? getLabelTipoVeiculo(carga) : ''
 
+  // ✅ Tipos dinâmicos de fotos obrigatórias: usa função robusta ehContainer()
+  const tiposFotosObrigatorias = useMemo<TipoFotoObrigatoria[]>(() => {
+    const tipos: TipoFotoObrigatoria[] = [...TIPOS_FOTOS_OBRIGATORIAS_BASE]
+    const tipoVeiculoSalvo = (carga as any)?.tipo_veiculo
+
+    console.log('🔍 useMemo - tipoVeiculoSalvo:', tipoVeiculoSalvo)
+    console.log('🔍 useMemo - ehContainer:', ehContainer(tipoVeiculoSalvo))
+
+    if (ehContainer(tipoVeiculoSalvo)) {
+      tipos.push('lacre')
+    }
+    return tipos
+  }, [carga])
+
   const fotosObrigatorias = useMemo(() => {
-    return fotos.filter(f => TIPOS_FOTOS_OBRIGATORIAS.includes(f.tipo))
-  }, [fotos])
+    return fotos.filter(f => tiposFotosObrigatorias.includes(f.tipo as TipoFotoObrigatoria))
+  }, [fotos, tiposFotosObrigatorias])
+
+  const fotosObrigatoriasPorTipo = useMemo(() => {
+    const mapa: Partial<Record<TipoFotoObrigatoria, Foto>> = {}
+    for (const foto of fotosObrigatorias) {
+      const tipo = foto.tipo as TipoFotoObrigatoria
+      if (!mapa[tipo]) {
+        mapa[tipo] = foto
+      }
+    }
+    return mapa
+  }, [fotosObrigatorias])
 
   const checklistFiltrado = useMemo(() => {
+    // ✅ Remove "Lacre conferido" no carregamento E "Carga sem avarias" em ambos
+    const itensParaRemover = ['Carga sem avarias']
     if (tipoOperacao === 'carregamento') {
-      return checklist.filter((c) => c.item !== 'Lacre conferido')
+      itensParaRemover.push('Lacre conferido')
     }
-    return checklist
+    return checklist.filter((c) => !itensParaRemover.includes(c.item))
   }, [checklist, tipoOperacao])
 
   const stats = calcularEstatisticas(checklistFiltrado)
@@ -219,7 +293,10 @@ export function OperacaoCargaPage() {
   const handleUploadSucesso = useCallback(() => {
     if (isReloading) return
     setIsReloading(true)
-    setTimeout(() => {
+    if (reloadTimeoutRef.current) {
+      clearTimeout(reloadTimeoutRef.current)
+    }
+    reloadTimeoutRef.current = setTimeout(() => {
       setReloadTrigger(prev => prev + 1)
       setIsReloading(false)
     }, 500)
@@ -256,7 +333,6 @@ export function OperacaoCargaPage() {
       }
 
       setFotosAvaria(prev => [...prev, fotoInfo])
-
     } catch (error: any) {
       console.error('Erro ao upload foto de avaria:', error)
       alert('Erro ao enviar foto: ' + error.message)
@@ -341,7 +417,6 @@ export function OperacaoCargaPage() {
       setDescricaoAvaria('')
 
       alert('Avaria registrada com sucesso!')
-
     } catch (error: any) {
       console.error('Erro ao salvar avaria:', error)
       alert('Erro ao registrar avaria: ' + error.message)
@@ -538,6 +613,7 @@ export function OperacaoCargaPage() {
         </div>
       )}
 
+      {/* ✅ Fotos Obrigatórias - Grid dinâmico (inclui Foto do Lacre apenas para Container) */}
       {fotosObrigatorias.length > 0 && (
         <Card className="mb-6 border-2 border-blue-200 bg-blue-50/30">
           <div className="flex items-center gap-3 mb-4">
@@ -545,31 +621,20 @@ export function OperacaoCargaPage() {
             <h2 className="text-xl font-bold text-gray-900">Fotos Obrigatórias</h2>
             <Badge className="bg-blue-100 text-blue-800 text-xs">{fotosObrigatorias.length} foto(s)</Badge>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <FotoObrigatoriaCard
-              foto={fotosObrigatorias.find(f => f.tipo === ('placa' as TipoFoto))}
-              label="Foto da Placa *"
-              onClick={() => {
-                const foto = fotosObrigatorias.find(f => f.tipo === ('placa' as TipoFoto))
-                if (foto) setFotoExpandida(foto)
-              }}
-            />
-            <FotoObrigatoriaCard
-              foto={fotosObrigatorias.find(f => f.tipo === ('carreta_fechada' as TipoFoto))}
-              label="Foto Carreta Fechada *"
-              onClick={() => {
-                const foto = fotosObrigatorias.find(f => f.tipo === ('carreta_fechada' as TipoFoto))
-                if (foto) setFotoExpandida(foto)
-              }}
-            />
-            <FotoObrigatoriaCard
-              foto={fotosObrigatorias.find(f => f.tipo === ('carreta_aberta' as TipoFoto))}
-              label="Foto Carreta Aberta *"
-              onClick={() => {
-                const foto = fotosObrigatorias.find(f => f.tipo === ('carreta_aberta' as TipoFoto))
-                if (foto) setFotoExpandida(foto)
-              }}
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {tiposFotosObrigatorias.map((tipo) => {
+              const foto = fotosObrigatoriasPorTipo[tipo]
+              return (
+                <FotoObrigatoriaCard
+                  key={tipo}
+                  foto={foto}
+                  label={`${LABELS_FOTOS_OBRIGATORIAS[tipo] || tipo} *`}
+                  onClick={() => {
+                    if (foto) setFotoExpandida(foto)
+                  }}
+                />
+              )
+            })}
           </div>
         </Card>
       )}
@@ -594,7 +659,7 @@ export function OperacaoCargaPage() {
             <GaleriaFotos
               cargaId={carga.id}
               etapa="antes"
-              excluirTipos={TIPOS_FOTOS_OBRIGATORIAS}
+              excluirTipos={tiposFotosObrigatorias as unknown as TipoFoto[]}
               reloadTrigger={reloadTrigger}
             />
           </div>

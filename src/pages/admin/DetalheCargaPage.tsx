@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -17,7 +17,10 @@ import {
   ZoomIn,
   Camera,
   PenTool,
-  Lock
+  Lock,
+  Upload,
+  Download,
+  File
 } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
@@ -35,7 +38,7 @@ import { STATUS_CARGA_LABELS, STATUS_CARGA_CORES } from '@/constants/status'
 import { TIPOS_AVARIA_LABELS } from '@/constants/tipos-avaria'
 import { formatarDataHora } from '@/utils/formatters'
 import { supabase } from '@/lib/supabase'
-import type { CargaResumo, ChecklistResposta, Avaria, HistoricoCarga, Foto, TipoFoto } from '@/types'
+import type { CargaResumo, ChecklistResposta, Avaria, HistoricoCarga, Foto } from '@/types'
 
 function formatarNumeroCargaExibicao(valor: string | null | undefined): string {
   if (!valor) return '—'
@@ -45,18 +48,32 @@ function formatarNumeroCargaExibicao(valor: string | null | undefined): string {
   return valor
 }
 
-const TIPOS_FOTOS_OBRIGATORIAS = ['placa', 'carreta_fechada', 'carreta_aberta']
+type TipoFotoObrigatoria = 'placa' | 'carreta_fechada' | 'carreta_aberta' | 'lacre'
+
+const TIPOS_FOTOS_OBRIGATORIAS_BASE: TipoFotoObrigatoria[] = ['placa', 'carreta_fechada', 'carreta_aberta']
+
 const LABELS_FOTOS_OBRIGATORIAS: Record<string, string> = {
   placa: 'Foto da Placa',
   carreta_fechada: 'Foto Carreta Fechada',
   carreta_aberta: 'Foto Carreta Aberta',
+  lacre: 'Foto do Lacre',
   avaria: 'Foto da Avaria',
 }
+
+interface ArquivoListaItens {
+  url: string
+  nome: string
+  tamanho: number
+  tipo: string
+  caminhoStorage: string
+  dataUpload: string
+}
+
+const BUCKET_LISTA_ITENS = 'arquivos'
 
 export function DetalheCargaPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  
   const [carregando, setCarregando] = useState(true)
   const [excluindo, setExcluindo] = useState(false)
   const [gerandoPDF, setGerandoPDF] = useState(false)
@@ -69,29 +86,69 @@ export function DetalheCargaPage() {
   const [fotoExpandida, setFotoExpandida] = useState<Foto | null>(null)
   const [assinaturaExpandida, setAssinaturaExpandida] = useState<string | null>(null)
 
-  // ✅ NOVOS ESTADOS: Modal de confirmação de senha para exclusão
   const [modalSenhaAberto, setModalSenhaAberto] = useState(false)
   const [senhaAdmin, setSenhaAdmin] = useState('')
   const [erroSenha, setErroSenha] = useState('')
   const [validandoSenha, setValidandoSenha] = useState(false)
 
+  const [arquivoListaItens, setArquivoListaItens] = useState<ArquivoListaItens | null>(null)
+  const [uploadingArquivo, setUploadingArquivo] = useState(false)
+  const [modalUploadAberto, setModalUploadAberto] = useState(false)
+  const [erroUpload, setErroUpload] = useState<string | null>(null)
+  const inputArquivoRef = useRef<HTMLInputElement>(null)
+
   useEffect(() => {
+    let ativo = true
+
     async function carregar() {
-      if (!id) return
+      if (!id) {
+        if (ativo) setCarregando(false)
+        return
+      }
+
       setCarregando(true)
-      const [resCarga, resCheck, resAvar, resHist, resFoto] = await Promise.all([
-        buscarCargaDetalhe(id),
-        buscarChecklist(id),
-        buscarAvariasDaCarga(id),
-        buscarHistorico(id),
-        buscarFotosDaCarga(id)
-      ])
-      setCarga(resCarga.data)
-      setChecklist(resCheck.data || [])
-      setAvarias(resAvar.data || [])
-      setHistorico(resHist.data || [])
-      setFotos(resFoto.data || [])
-        let usuarioId = resCarga.data?.criado_por
+      setArquivoListaItens(null)
+      setErroUpload(null)
+      setNomeOperador('—')
+
+      try {
+        const [resCarga, resCheck, resAvar, resHist, resFoto] = await Promise.all([
+          buscarCargaDetalhe(id),
+          buscarChecklist(id),
+          buscarAvariasDaCarga(id),
+          buscarHistorico(id),
+          buscarFotosDaCarga(id)
+        ])
+
+        if (!ativo) return
+
+        const cargaDetalhe = resCarga.data
+        setCarga(cargaDetalhe)
+        setChecklist(resCheck.data || [])
+        setAvarias(resAvar.data || [])
+        setHistorico(resHist.data || [])
+        setFotos(resFoto.data || [])
+
+        const cargaAny = cargaDetalhe as any
+        const arquivoUrl = cargaAny?.arquivo_lista_itens_url
+        const arquivoNome = cargaAny?.arquivo_lista_itens_nome
+        const arquivoTamanho = cargaAny?.arquivo_lista_itens_tamanho
+        const arquivoTipo = cargaAny?.arquivo_lista_itens_tipo
+        const arquivoCaminho = cargaAny?.arquivo_lista_itens_caminho
+        const arquivoData = cargaAny?.arquivo_lista_itens_data
+
+        if (arquivoUrl && arquivoNome) {
+          setArquivoListaItens({
+            url: arquivoUrl,
+            nome: arquivoNome,
+            tamanho: arquivoTamanho || 0,
+            tipo: arquivoTipo || 'application/octet-stream',
+            caminhoStorage: arquivoCaminho || '',
+            dataUpload: arquivoData || new Date().toISOString()
+          })
+        }
+
+        let usuarioId = cargaDetalhe?.criado_por
         if (!usuarioId && resCheck.data && resCheck.data.length > 0) {
           const itemComUsuario = resCheck.data.find(item => item.usuario_id)
           if (itemComUsuario) usuarioId = itemComUsuario.usuario_id
@@ -100,18 +157,27 @@ export function DetalheCargaPage() {
           const eventoComUsuario = resHist.data.find(evento => evento.usuario_id)
           if (eventoComUsuario) usuarioId = eventoComUsuario.usuario_id
         }
+
         if (usuarioId) {
           const { data: usuarioData } = await supabase
             .from('usuarios')
             .select('nome')
             .eq('id', usuarioId)
             .single()
-          if (usuarioData) setNomeOperador(usuarioData.nome)
+          if (ativo && usuarioData?.nome) {
+            setNomeOperador(usuarioData.nome)
+          }
         }
-        setCarregando(false)
+      } finally {
+        if (ativo) setCarregando(false)
       }
-      carregar()
-    }, [id])
+    }
+
+    carregar()
+    return () => {
+      ativo = false
+    }
+  }, [id])
 
   const ehCarregamento = carga?.tipo_carga === 'carregamento'
 
@@ -129,16 +195,16 @@ export function DetalheCargaPage() {
     if (carga.status === 'com_avaria' && foiFinalizada) return 'Finalizada'
     if (ehCarregamento && carga.status === 'recebida') return 'Efetuado'
     return STATUS_CARGA_LABELS[carga.status] || carga.status
-  }, [carga?.status, foiFinalizada, ehCarregamento])
+  }, [carga, foiFinalizada, ehCarregamento])
 
   const corStatus = useMemo(() => {
     if (!carga) return 'bg-gray-100 text-gray-800'
     if (statusExibicao === 'Finalizada') return 'bg-green-100 text-green-800'
     if (statusExibicao === 'Com Avaria') return 'bg-red-100 text-red-800'
     return STATUS_CARGA_CORES[carga.status] || 'bg-gray-100 text-gray-800'
-  }, [statusExibicao, carga?.status])
+  }, [statusExibicao, carga])
 
-  const cargaComTipo = carga as CargaResumo & { tipo_veiculo?: string }
+  const cargaComTipo = carga as (CargaResumo & { tipo_veiculo?: string }) | null
   const tipoVeiculoSalvo = cargaComTipo?.tipo_veiculo
 
   const ehValorPlaceholder = (valor: string | null | undefined): boolean => {
@@ -166,16 +232,40 @@ export function DetalheCargaPage() {
     if (tipoVeiculoSalvo === 'container') return 'Carreta Container'
     if (ehSiderOuTruck) return 'Carreta Aberta/Fechada'
     return 'Carreta Container'
-  }, [tipoVeiculoSalvo, ehSiderOuTruck])
+  }, [carga, tipoVeiculoSalvo, ehSiderOuTruck])
+
+  const tiposFotosObrigatorias = useMemo<TipoFotoObrigatoria[]>(() => {
+    const tipos: TipoFotoObrigatoria[] = [...TIPOS_FOTOS_OBRIGATORIAS_BASE]
+    if (tipoVeiculoSalvo === 'container') {
+      tipos.push('lacre')
+    }
+    return tipos
+  }, [tipoVeiculoSalvo])
 
   const fotosObrigatorias = useMemo(() => {
     if (!fotos) return []
-    return fotos.filter(f => TIPOS_FOTOS_OBRIGATORIAS.includes(f.tipo))
-  }, [fotos])
+    return fotos.filter(f => tiposFotosObrigatorias.includes(f.tipo as TipoFotoObrigatoria))
+  }, [fotos, tiposFotosObrigatorias])
+
+  const fotosObrigatoriasPorTipo = useMemo(() => {
+    const mapa: Partial<Record<TipoFotoObrigatoria, Foto>> = {}
+    for (const foto of fotosObrigatorias) {
+      const tipo = foto.tipo as TipoFotoObrigatoria
+      if (!mapa[tipo]) {
+        mapa[tipo] = foto
+      }
+    }
+    return mapa
+  }, [fotosObrigatorias])
 
   const fotosGerais = useMemo(() => {
     if (!fotos) return []
-    return fotos.filter(f => !TIPOS_FOTOS_OBRIGATORIAS.includes(f.tipo) && f.tipo !== 'avaria')
+    return fotos.filter(
+      f =>
+        !TIPOS_FOTOS_OBRIGATORIAS_BASE.includes(f.tipo as TipoFotoObrigatoria) &&
+        f.tipo !== 'avaria' &&
+        f.tipo !== 'lacre'
+    )
   }, [fotos])
 
   const fotosAvaria = useMemo(() => {
@@ -185,6 +275,134 @@ export function DetalheCargaPage() {
 
   const assinaturaUrl = (carga as any)?.assinatura_url || null
   const nomeOperadorAssinatura = (carga as any)?.operador_nome || nomeOperador
+  const ehFinalizada = statusExibicao === 'Finalizada'
+
+  function formatarTamanhoArquivo(bytes: number): string {
+    if (!bytes || bytes === 0) return '0 Bytes'
+    const k = 1024
+    const sizes = ['Bytes', 'KB', 'MB', 'GB']
+    const i = Math.floor(Math.log(bytes) / Math.log(k))
+    return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + ' ' + sizes[i]
+  }
+
+  function getIconeArquivo(tipo: string): string {
+    if (tipo.includes('pdf')) return '📄'
+    if (tipo.includes('excel') || tipo.includes('spreadsheet') || tipo.includes('sheet')) return '📊'
+    if (tipo.includes('word') || tipo.includes('document')) return '📝'
+    if (tipo.includes('text')) return '📃'
+    if (tipo.includes('image')) return '🖼️'
+    return '📎'
+  }
+
+  async function handleUploadListaItens(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file || !carga) return
+
+    const maxSize = 10 * 1024 * 1024
+    if (file.size > maxSize) {
+      setErroUpload('Arquivo muito grande. Tamanho máximo: 10MB')
+      if (e.target) e.target.value = ''
+      return
+    }
+
+    setUploadingArquivo(true)
+    setErroUpload(null)
+
+    try {
+      const caminhoAnterior = arquivoListaItens?.caminhoStorage
+      const fileExt = file.name.split('.').pop()?.toLowerCase() || 'bin'
+      const fileName = `listas-itens/${carga.id}_${Date.now()}.${fileExt}`
+
+      const { error: uploadError } = await supabase.storage
+        .from(BUCKET_LISTA_ITENS)
+        .upload(fileName, file, {
+          cacheControl: '3600',
+          upsert: false
+        })
+
+      if (uploadError) throw uploadError
+
+      const { data: urlData } = supabase.storage
+        .from(BUCKET_LISTA_ITENS)
+        .getPublicUrl(fileName)
+
+      const publicUrl = urlData.publicUrl
+      const dataUpload = new Date().toISOString()
+
+      const { error: updateError } = await supabase
+        .from('cargas')
+        .update({
+          arquivo_lista_itens_url: publicUrl,
+          arquivo_lista_itens_nome: file.name,
+          arquivo_lista_itens_tamanho: file.size,
+          arquivo_lista_itens_tipo: file.type,
+          arquivo_lista_itens_caminho: fileName,
+          arquivo_lista_itens_data: dataUpload
+        })
+        .eq('id', carga.id)
+
+      if (updateError) {
+        await supabase.storage.from(BUCKET_LISTA_ITENS).remove([fileName])
+        throw updateError
+      }
+
+      if (caminhoAnterior && caminhoAnterior !== fileName) {
+        await supabase.storage.from(BUCKET_LISTA_ITENS).remove([caminhoAnterior])
+      }
+
+      setArquivoListaItens({
+        url: publicUrl,
+        nome: file.name,
+        tamanho: file.size,
+        tipo: file.type,
+        caminhoStorage: fileName,
+        dataUpload
+      })
+
+      setModalUploadAberto(false)
+      alert('Arquivo enviado com sucesso!')
+    } catch (error: any) {
+      console.error('Erro ao upload arquivo:', error)
+      setErroUpload(error?.message || 'Erro ao enviar arquivo')
+    } finally {
+      setUploadingArquivo(false)
+      if (e.target) e.target.value = ''
+    }
+  }
+
+  async function handleRemoverListaItens() {
+    if (!carga || !arquivoListaItens) return
+
+    if (!confirm('Tem certeza que deseja remover este arquivo?')) return
+
+    try {
+      if (arquivoListaItens.caminhoStorage) {
+        await supabase.storage
+          .from(BUCKET_LISTA_ITENS)
+          .remove([arquivoListaItens.caminhoStorage])
+      }
+
+      const { error } = await supabase
+        .from('cargas')
+        .update({
+          arquivo_lista_itens_url: null,
+          arquivo_lista_itens_nome: null,
+          arquivo_lista_itens_tamanho: null,
+          arquivo_lista_itens_tipo: null,
+          arquivo_lista_itens_caminho: null,
+          arquivo_lista_itens_data: null
+        })
+        .eq('id', carga.id)
+
+      if (error) throw error
+
+      setArquivoListaItens(null)
+      alert('Arquivo removido com sucesso!')
+    } catch (error: any) {
+      console.error('Erro ao remover arquivo:', error)
+      alert('Erro ao remover arquivo: ' + (error?.message || 'Erro desconhecido'))
+    }
+  }
 
   if (carregando) {
     return (
@@ -207,13 +425,30 @@ export function DetalheCargaPage() {
   async function handleGerarPDF() {
     if (!id) return
     setGerandoPDF(true)
-    const dados = await buscarDadosRelatorio(id)
-    if (!dados) {
-      alert('Erro ao carregar dados para o relatório.')
-      setGerandoPDF(false)
-      return
-    }
     try {
+      const dados = await buscarDadosRelatorio(id)
+      if (!dados) {
+        alert('Erro ao carregar dados para o relatório.')
+        return
+      }
+
+      if (arquivoListaItens && arquivoListaItens.caminhoStorage) {
+        try {
+          const { data: urlData } = supabase.storage
+            .from(BUCKET_LISTA_ITENS)
+            .getPublicUrl(arquivoListaItens.caminhoStorage)
+
+          ;(dados.carga as any).arquivo_lista_itens_url = urlData.publicUrl
+          ;(dados.carga as any).arquivo_lista_itens_nome = arquivoListaItens.nome
+          ;(dados.carga as any).arquivo_lista_itens_tamanho = arquivoListaItens.tamanho
+          ;(dados.carga as any).arquivo_lista_itens_tipo = arquivoListaItens.tipo
+          ;(dados.carga as any).arquivo_lista_itens_caminho = arquivoListaItens.caminhoStorage
+          ;(dados.carga as any).arquivo_lista_itens_data = arquivoListaItens.dataUpload
+        } catch (error) {
+          console.error('Erro ao reconstruir URL:', error)
+        }
+      }
+
       await gerarRelatorioPDF(dados)
     } catch (error) {
       console.error('Erro ao gerar PDF:', error)
@@ -223,7 +458,6 @@ export function DetalheCargaPage() {
     }
   }
 
-  // ✅ Abre o modal de confirmação de senha (não exclui diretamente)
   function handleExcluir() {
     if (!carga) return
     setSenhaAdmin('')
@@ -238,7 +472,6 @@ export function DetalheCargaPage() {
     setErroSenha('')
   }
 
-  // ✅ Valida a senha do admin logado e, se correta, executa a exclusão
   async function handleConfirmarExclusao() {
     if (!carga) return
     if (!senhaAdmin) {
@@ -250,7 +483,6 @@ export function DetalheCargaPage() {
     setErroSenha('')
 
     try {
-      // Obtém o e-mail do usuário autenticado
       const { data: { user } } = await supabase.auth.getUser()
       const email = user?.email
 
@@ -258,7 +490,6 @@ export function DetalheCargaPage() {
         throw new Error('Não foi possível identificar o usuário logado.')
       }
 
-      // Valida a senha via RPC (compara com o hash do Supabase Auth, sem deslogar)
       const { data: valido, error: erroRpc } = await supabase.rpc('validar_senha_usuario', {
         p_email: email,
         p_senha: senhaAdmin
@@ -270,15 +501,11 @@ export function DetalheCargaPage() {
 
       if (!valido) {
         setErroSenha('Senha incorreta. Tente novamente.')
-        setValidandoSenha(false)
         return
       }
 
-      // ✅ Senha correta → executa a exclusão
       setExcluindo(true)
       const { error } = await excluirCarga(carga.id)
-      setExcluindo(false)
-      setValidandoSenha(false)
 
       if (error) {
         alert('Erro ao excluir carga: ' + error.message)
@@ -290,7 +517,8 @@ export function DetalheCargaPage() {
       navigate('/admin/cargas')
     } catch (error: any) {
       console.error('Erro ao excluir:', error)
-      setErroSenha(error.message || 'Erro ao confirmar a exclusão.')
+      setErroSenha(error?.message || 'Erro ao confirmar a exclusão.')
+    } finally {
       setValidandoSenha(false)
       setExcluindo(false)
     }
@@ -495,22 +723,20 @@ export function DetalheCargaPage() {
             <h2 className="text-lg font-bold text-gray-900">Fotos Obrigatórias</h2>
             <Badge className="bg-blue-100 text-blue-800 text-xs">{fotosObrigatorias.length} foto(s)</Badge>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <FotoObrigatoriaCard
-              foto={fotosObrigatorias.find(f => f.tipo === ('placa' as TipoFoto))}
-              label="Foto da Placa *"
-              onClick={() => { const foto = fotosObrigatorias.find(f => f.tipo === ('placa' as TipoFoto)); if (foto) setFotoExpandida(foto) }}
-            />
-            <FotoObrigatoriaCard
-              foto={fotosObrigatorias.find(f => f.tipo === ('carreta_fechada' as TipoFoto))}
-              label="Foto Carreta Fechada *"
-              onClick={() => { const foto = fotosObrigatorias.find(f => f.tipo === ('carreta_fechada' as TipoFoto)); if (foto) setFotoExpandida(foto) }}
-            />
-            <FotoObrigatoriaCard
-              foto={fotosObrigatorias.find(f => f.tipo === ('carreta_aberta' as TipoFoto))}
-              label="Foto Carreta Aberta *"
-              onClick={() => { const foto = fotosObrigatorias.find(f => f.tipo === ('carreta_aberta' as TipoFoto)); if (foto) setFotoExpandida(foto) }}
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {tiposFotosObrigatorias.map((tipo) => {
+              const foto = fotosObrigatoriasPorTipo[tipo]
+              return (
+                <FotoObrigatoriaCard
+                  key={tipo}
+                  foto={foto}
+                  label={`${LABELS_FOTOS_OBRIGATORIAS[tipo] || tipo} *`}
+                  onClick={() => {
+                    if (foto) setFotoExpandida(foto)
+                  }}
+                />
+              )
+            })}
           </div>
         </Card>
       )}
@@ -538,6 +764,92 @@ export function DetalheCargaPage() {
               </div>
             ))}
           </div>
+        </Card>
+      )}
+
+      {ehFinalizada && (
+        <Card className="mb-6 border-2 border-purple-200 bg-purple-50/30">
+          <div className="flex items-center gap-3 mb-4">
+            <File className="w-6 h-6 text-purple-700" />
+            <h2 className="text-lg font-bold text-gray-900">Lista de Itens</h2>
+            <Badge className="bg-purple-100 text-purple-800 text-xs">Documento</Badge>
+          </div>
+
+          {arquivoListaItens ? (
+            <div className="bg-white rounded-lg p-4 border border-gray-200">
+              <div className="flex items-start justify-between flex-wrap gap-3">
+                <div className="flex items-start gap-3 flex-1 min-w-0">
+                  <div className="text-4xl flex-shrink-0">
+                    {getIconeArquivo(arquivoListaItens.tipo)}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-gray-900 truncate">
+                      {arquivoListaItens.nome}
+                    </p>
+                    <p className="text-xs text-gray-500 mt-1">
+                      {formatarTamanhoArquivo(arquivoListaItens.tamanho)} •{' '}
+                      {formatarDataHora(arquivoListaItens.dataUpload)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => window.open(arquivoListaItens.url, '_blank', 'noopener,noreferrer')}
+                    className="flex items-center gap-2"
+                  >
+                    <Download className="w-4 h-4" />
+                    Download
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setErroUpload(null)
+                      setModalUploadAberto(true)
+                    }}
+                    className="flex items-center gap-2"
+                  >
+                    <Upload className="w-4 h-4" />
+                    Substituir
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="danger"
+                    onClick={handleRemoverListaItens}
+                    className="flex items-center gap-2"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="bg-white rounded-lg p-6 border-2 border-dashed border-gray-300 text-center">
+              <FileText className="w-12 h-12 text-gray-400 mx-auto mb-3" />
+              <p className="text-sm text-gray-600 mb-4">
+                Nenhum arquivo de lista de itens anexado
+              </p>
+              <Button
+                type="button"
+                onClick={() => {
+                  setErroUpload(null)
+                  setModalUploadAberto(true)
+                }}
+                className="flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white"
+              >
+                <Upload className="w-4 h-4" />
+                Enviar Arquivo
+              </Button>
+              <p className="text-xs text-gray-500 mt-3">
+                Formatos aceitos: Excel, PDF, Word, TXT, CSV (máx. 10MB)
+              </p>
+            </div>
+          )}
         </Card>
       )}
 
@@ -602,7 +914,6 @@ export function DetalheCargaPage() {
         </div>
       )}
 
-      {/* ✅ MODAL DE CONFIRMAÇÃO DE SENHA PARA EXCLUSÃO */}
       {modalSenhaAberto && (
         <div
           className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
@@ -690,6 +1001,94 @@ export function DetalheCargaPage() {
                     Confirmar Exclusão
                   </>
                 )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {modalUploadAberto && (
+        <div
+          className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
+          onClick={() => {
+            if (!uploadingArquivo) {
+              setModalUploadAberto(false)
+              setErroUpload(null)
+            }
+          }}
+        >
+          <div
+            className="relative w-full max-w-md bg-white rounded-lg shadow-xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="p-6">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center">
+                  <Upload className="w-5 h-5 text-purple-600" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">
+                    {arquivoListaItens ? 'Substituir Arquivo' : 'Enviar Lista de Itens'}
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    {arquivoListaItens ? 'Substitua o arquivo atual' : 'Anexe a lista de itens da operação'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mb-4 p-4 bg-purple-50 border border-purple-200 rounded-lg">
+                <p className="text-sm font-medium text-purple-800 mb-2">
+                  📎 Formatos aceitos:
+                </p>
+                <ul className="text-xs text-purple-700 space-y-1">
+                  <li>• Excel (.xlsx, .xls)</li>
+                  <li>• PDF (.pdf)</li>
+                  <li>• Word (.doc, .docx)</li>
+                  <li>• Texto (.txt, .csv)</li>
+                </ul>
+                <p className="text-xs text-purple-700 mt-2">
+                  ⚠️ Tamanho máximo: 10MB
+                </p>
+              </div>
+
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Selecione o arquivo:
+              </label>
+              <input
+                ref={inputArquivoRef}
+                type="file"
+                accept=".xlsx,.xls,.pdf,.doc,.docx,.txt,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/csv"
+                onChange={handleUploadListaItens}
+                disabled={uploadingArquivo}
+                className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 disabled:opacity-60"
+              />
+
+              {erroUpload && (
+                <p className="text-xs text-red-600 mt-2 flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3" />
+                  {erroUpload}
+                </p>
+              )}
+
+              {uploadingArquivo && (
+                <div className="mt-4 flex items-center justify-center gap-2 text-sm text-purple-600">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Enviando arquivo...
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-3 px-6 pb-6">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setModalUploadAberto(false)
+                  setErroUpload(null)
+                }}
+                disabled={uploadingArquivo}
+              >
+                Cancelar
               </Button>
             </div>
           </div>
