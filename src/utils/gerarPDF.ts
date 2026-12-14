@@ -28,7 +28,20 @@ function formatarLabelTipoFoto(tipo: string | null | undefined): string {
   )
 }
 
-const TIPOS_FOTOS_EXCLUIDAS_GERAL = ['placa', 'carreta_fechada', 'carreta_aberta', 'avaria']
+// ✅ Tipos base de fotos obrigatórias (para todos os veículos)
+const TIPOS_FOTOS_OBRIGATORIAS_BASE = ['placa', 'carreta_fechada', 'carreta_aberta']
+
+// ✅ Labels das fotos obrigatórias (inclui 'lacre' para container)
+const LABELS_FOTOS_OBRIGATORIAS: Record<string, string> = {
+  placa: 'Foto da Placa',
+  carreta_fechada: 'Foto Carreta Fechada',
+  carreta_aberta: 'Foto Carreta Aberta',
+  lacre: 'Foto do Lacre',
+}
+
+// ✅ Tipos excluídos do registro fotográfico geral (inclui 'lacre')
+const TIPOS_FOTOS_EXCLUIDAS_GERAL = ['placa', 'carreta_fechada', 'carreta_aberta', 'lacre', 'avaria']
+
 const RODAPE_Y = 290
 const LIMITE_PAGINA = 262
 const MARGEM = 15
@@ -95,6 +108,15 @@ function garantirEspaco(
   return yAtual
 }
 
+// ✅ Função auxiliar para formatar tamanho do arquivo
+function formatarTamanhoArquivo(bytes: number): string {
+  if (!bytes || bytes === 0) return '0 Bytes'
+  const k = 1024
+  const sizes = ['Bytes', 'KB', 'MB', 'GB']
+  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i]
+}
+
 export async function gerarRelatorioPDF(dados: DadosRelatorio) {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -109,7 +131,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
 
   const ehCarregamento = carga.tipo_carga === 'carregamento'
   const tipoOperacao = ehCarregamento ? 'Carregamento' : 'Descarregamento'
-
   const logoDataURL = await carregarLogoDataURL()
 
   // ===== CABEÇALHO =====
@@ -139,11 +160,9 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
   doc.setFontSize(17)
   doc.setFont('helvetica', 'bold')
   doc.text(`RELATÓRIO DE ${tipoOperacao.toUpperCase()}`, tituloX, 15)
-
   doc.setFontSize(10)
   doc.setFont('helvetica', 'normal')
   doc.text('Sistema de Controle de Cargas Portuárias', tituloX, 22)
-
   doc.setFontSize(9)
   doc.text(`Gerado em: ${sanitizarTexto(formatarDataHora(new Date().toISOString()))}`, tituloX, 28)
 
@@ -195,13 +214,11 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
     const obsTexto = sanitizarTexto(carga.observacoes)
     const obsLines = doc.splitTextToSize(obsTexto, larguraUtil)
     y = garantirEspaco(doc, y, 8 + obsLines.length * 4.5)
-
     doc.setTextColor(31, 41, 55)
     doc.setFontSize(9.5)
     doc.setFont('helvetica', 'bold')
     doc.text('Observações:', MARGEM, y)
     y += 4.5
-
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(9)
     doc.text(obsLines, MARGEM, y)
@@ -216,7 +233,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
 
     if (checklistFiltrado.length > 0) {
       y = garantirEspaco(doc, y, 26)
-
       doc.setTextColor(30, 58, 138)
       doc.setFontSize(13)
       doc.setFont('helvetica', 'bold')
@@ -230,7 +246,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
             : item.resposta === 'nao_ok'
               ? 'NÃO'
               : 'Não verificado'
-
         return [
           sanitizarTexto(item.item),
           respostaFormatada,
@@ -269,26 +284,25 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
   }
 
   // ===== 3. FOTOS OBRIGATÓRIAS =====
-  const TIPOS_FOTOS_OBRIGATORIAS = ['placa', 'carreta_fechada', 'carreta_aberta']
-  const LABELS_FOTOS_OBRIGATORIAS: Record<string, string> = {
-    placa: 'Foto da Placa',
-    carreta_fechada: 'Foto Carreta Fechada',
-    carreta_aberta: 'Foto Carreta Aberta'
-  }
+  // ✅ Tipos dinâmicos: inclui 'lacre' apenas para container
+  const tipoVeiculoSalvo = (carga as any)?.tipo_veiculo
+  const ehContainer = tipoVeiculoSalvo === 'container'
+  const tiposFotosObrigatorias = ehContainer
+    ? [...TIPOS_FOTOS_OBRIGATORIAS_BASE, 'lacre']
+    : TIPOS_FOTOS_OBRIGATORIAS_BASE
 
   const fotosObrigatorias = (fotos || []).filter(f =>
-    TIPOS_FOTOS_OBRIGATORIAS.includes(f.tipo)
+    tiposFotosObrigatorias.includes(f.tipo)
   )
 
   if (fotosObrigatorias.length > 0) {
-    const larguraSlot = 56
+    const fotosPorLinha = ehContainer ? 4 : 3
+    const espacamento = 4
+    const larguraSlot = (larguraUtil - (fotosPorLinha - 1) * espacamento) / fotosPorLinha
     const alturaFoto = 44
     const alturaCardObrig = alturaFoto + 12
-    const espacamento = 6
-    const fotosPorLinha = 3
 
     y = garantirEspaco(doc, y, 16 + alturaCardObrig)
-
     doc.setTextColor(30, 58, 138)
     doc.setFontSize(13)
     doc.setFont('helvetica', 'bold')
@@ -300,7 +314,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
       if (col === 0) {
         y = garantirEspaco(doc, y, alturaCardObrig + 4)
       }
-
       const xPos = MARGEM + col * (larguraSlot + espacamento)
       const label = sanitizarTexto(
         LABELS_FOTOS_OBRIGATORIAS[foto.tipo] || formatarLabelTipoFoto(foto.tipo)
@@ -354,7 +367,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
   // ===== 4. AVARIAS REGISTRADAS =====
   if (Array.isArray(avarias) && avarias.length > 0) {
     y = garantirEspaco(doc, y, 22)
-
     doc.setTextColor(185, 28, 28)
     doc.setFontSize(13)
     doc.setFont('helvetica', 'bold')
@@ -371,7 +383,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
         larguraUtil
       )
       y = garantirEspaco(doc, y, 10 + descLines.length * 4.2)
-
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(9)
       doc.text(
@@ -380,7 +391,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
         y
       )
       y += 4.2
-
       doc.setFont('helvetica', 'normal')
       doc.text(descLines, MARGEM, y)
       y += descLines.length * 4.2 + 3
@@ -402,7 +412,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
           if (col === 0) {
             y = garantirEspaco(doc, y, alturaFoto + 4)
           }
-
           const xPos = MARGEM + col * (larguraSlot + espacamento)
           doc.setDrawColor(229, 231, 235)
           doc.roundedRect(xPos, y, larguraSlot, alturaFoto, 2, 2, 'S')
@@ -436,10 +445,8 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
           y += alturaFoto + 5
         }
       }
-
       y += 3
     }
-
     y += 4
   }
 
@@ -450,13 +457,11 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
 
   if (fotosGerais.length > 0) {
     y = garantirEspaco(doc, y, 24)
-
     doc.setTextColor(30, 58, 138)
     doc.setFontSize(13)
     doc.setFont('helvetica', 'bold')
     doc.text('5. REGISTRO FOTOGRÁFICO', MARGEM, y)
     y += 6
-
     doc.setTextColor(75, 85, 99)
     doc.setFontSize(9)
     doc.setFont('helvetica', 'normal')
@@ -480,7 +485,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
 
     for (const [etapa, fotosEtapa] of Object.entries(fotosPorEtapa)) {
       y = garantirEspaco(doc, y, 12 + alturaCardFoto)
-
       doc.setTextColor(31, 41, 55)
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(10)
@@ -492,9 +496,7 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
         if (col === 0) {
           y = garantirEspaco(doc, y, alturaCardFoto + 2)
         }
-
         const xPos = MARGEM + col * (larguraSlot + espacamento)
-
         doc.setDrawColor(229, 231, 235)
         doc.setFillColor(255, 255, 255)
         doc.roundedRect(xPos, y, larguraSlot, alturaCardFoto, 2, 2, 'FD')
@@ -542,7 +544,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
       if (col > 0) {
         y += alturaCardFoto + espacamentoEntreLinhas
       }
-
       y += espacamentoEntreEtapas
     }
   }
@@ -550,7 +551,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
   // ===== 6. TIMELINE / HISTÓRICO =====
   if (Array.isArray(historico) && historico.length > 0) {
     y = garantirEspaco(doc, y, 24)
-
     doc.setTextColor(30, 58, 138)
     doc.setFontSize(13)
     doc.setFont('helvetica', 'bold')
@@ -590,7 +590,95 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
     y = ((doc as any).lastAutoTable?.finalY ?? y) + 8
   }
 
-  // ===== 7. CONFERIDO POR (ASSINATURA DO OPERADOR) =====
+  // ===== ✅ 7. ANEXO: LISTA DE ITENS (agora vem ANTES da assinatura) =====
+  const arquivoListaItensUrl = (carga as any)?.arquivo_lista_itens_url || null
+  const arquivoListaItensNome = (carga as any)?.arquivo_lista_itens_nome || null
+  const arquivoListaItensTamanho = (carga as any)?.arquivo_lista_itens_tamanho || 0
+  const arquivoListaItensData = (carga as any)?.arquivo_lista_itens_data || null
+
+  if (arquivoListaItensUrl && arquivoListaItensNome) {
+    doc.addPage()
+    y = 20
+    doc.setTextColor(126, 34, 206)
+    doc.setFontSize(13)
+    doc.setFont('helvetica', 'bold')
+    doc.text('7. ANEXO: LISTA DE ITENS', MARGEM, y)
+    y += 10
+
+    // Card de fundo
+    doc.setFillColor(250, 245, 255)
+    doc.setDrawColor(216, 180, 254)
+    doc.roundedRect(MARGEM, y, larguraUtil, 50, 2, 2, 'FD')
+
+    // Ícone de documento
+    doc.setDrawColor(126, 34, 206)
+    doc.setFillColor(237, 233, 254)
+    doc.roundedRect(MARGEM + 8, y + 10, 14, 18, 1, 1, 'FD')
+    doc.setDrawColor(126, 34, 206)
+    doc.setLineWidth(0.3)
+    doc.line(MARGEM + 11, y + 15, MARGEM + 19, y + 15)
+    doc.line(MARGEM + 11, y + 18, MARGEM + 19, y + 18)
+    doc.line(MARGEM + 11, y + 21, MARGEM + 17, y + 21)
+
+    // Nome do arquivo
+    doc.setFontSize(10)
+    doc.setFont('helvetica', 'bold')
+    doc.setTextColor(31, 41, 55)
+    const nomeArquivo = sanitizarTexto(arquivoListaItensNome)
+    const nomeTruncado = nomeArquivo.length > 50
+      ? nomeArquivo.substring(0, 47) + '...'
+      : nomeArquivo
+    doc.text(`Arquivo: ${nomeTruncado}`, MARGEM + 28, y + 14)
+
+    // ✅ LINK CLICÁVEL - usando textWithLink para garantir precisão
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(9)
+    doc.setTextColor(37, 99, 235)
+    const linkTexto = 'Clique aqui para acessar o arquivo'
+
+    // ✅ Usa textWithLink que cria texto + link automaticamente
+    const linkX = MARGEM + 28
+    const linkY = y + 22
+    doc.textWithLink(linkTexto, linkX, linkY, { url: arquivoListaItensUrl })
+
+    // Sublinhado manual para indicar que é link
+    const linkWidth = doc.getTextWidth(linkTexto)
+    doc.setDrawColor(37, 99, 235)
+    doc.setLineWidth(0.2)
+    doc.line(linkX, linkY + 1, linkX + linkWidth, linkY + 1)
+
+    // URL completa (menor, em cinza)
+    doc.setFontSize(7)
+    doc.setTextColor(107, 114, 128)
+    const urlTruncada = arquivoListaItensUrl.length > 70
+      ? arquivoListaItensUrl.substring(0, 67) + '...'
+      : arquivoListaItensUrl
+    doc.text(`URL: ${urlTruncada}`, MARGEM + 28, y + 29)
+
+    // Informações adicionais
+    doc.setFontSize(8)
+    doc.setTextColor(75, 85, 99)
+    const tamanhoFormatado = formatarTamanhoArquivo(arquivoListaItensTamanho)
+    const dataFormatada = arquivoListaItensData
+      ? sanitizarTexto(formatarDataHora(arquivoListaItensData))
+      : '—'
+    doc.text(`Tamanho: ${tamanhoFormatado} | Anexado em: ${dataFormatada}`, MARGEM + 28, y + 36)
+
+    // Instrução
+    doc.setFontSize(7.5)
+    doc.setTextColor(107, 114, 128)
+    doc.setFont('helvetica', 'italic')
+    doc.text(
+      'Nota: Este link so funcionara em leitores de PDF que suportam links externos (Adobe Reader, navegador, etc.)',
+      MARGEM + 8,
+      y + 45,
+      { maxWidth: larguraUtil - 16 }
+    )
+
+    y += 55
+  }
+
+  // ===== ✅ 8. CONFERIDO POR (ASSINATURA DO OPERADOR) - agora vem DEPOIS =====
   const assinaturaUrl = (carga as any)?.assinatura_url || null
   const nomeOperadorAssinatura = sanitizarTexto(
     (carga as any)?.operador_nome,
@@ -600,16 +688,14 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
   if (assinaturaUrl) {
     doc.addPage()
     y = 20
-
     doc.setTextColor(30, 58, 138)
     doc.setFontSize(13)
     doc.setFont('helvetica', 'bold')
-    doc.text('7. CONFERIDO POR:', MARGEM, y)
+    doc.text('8. CONFERIDO POR:', MARGEM, y)
     y += 10
 
     try {
       const assinaturaDataURL = await urlParaDataURLSeguro(assinaturaUrl)
-
       if (assinaturaDataURL) {
         const imgProps = doc.getImageProperties(assinaturaDataURL)
         const { largura, altura } = calcularDimensaoProporcional(
@@ -618,7 +704,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
           120,
           60
         )
-
         doc.addImage(assinaturaDataURL, 'PNG', MARGEM, y, largura, altura)
         y += altura + 5
 
@@ -660,7 +745,6 @@ export async function gerarRelatorioPDF(dados: DadosRelatorio) {
     doc.setDrawColor(229, 231, 235)
     doc.setLineWidth(0.2)
     doc.line(MARGEM, RODAPE_Y - 4, larguraPagina - MARGEM, RODAPE_Y - 4)
-
     doc.setFontSize(8)
     doc.setFont('helvetica', 'normal')
     doc.setTextColor(107, 114, 128)
